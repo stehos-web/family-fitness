@@ -139,6 +139,13 @@ async function sendLog(date){if(!D[date])return{};const sent=JSON.stringify(D[da
  const {locked,loggedAt,...data}=patched(fromRow(r.data),JSON.parse(sent));
  const u=await sb.from('logs').upsert({member_id:mid(),date,data,locked:!!locked,logged_at:loggedAt||null,updated_at:new Date().toISOString()});if(u.error)return u;
  if(JSON.stringify(D[date])===sent)delete D[date];keepD();S.logs[date]=patched({...data,locked,loggedAt},D[date]);return{}}
+const setCount=L=>Object.values(L?.sets||{}).flat().filter(s=>s&&s.w!==''&&s.w!=null).length;
+/* Goes straight to the database instead of through a patch, so it can't run later and wipe newer sets from the watch. */
+async function clearSets(date){await flushAll();if(D[date]||busy['log'+date])return'Not cleared: still saving. Try again in a moment.';
+ const r=await sb.from('logs').select('data').eq('member_id',mid()).eq('date',date).maybeSingle();if(r.error)return'Not cleared: '+r.error.message;
+ const u=await sb.from('logs').update({data:{...r.data?.data,sets:{},done:{}},updated_at:new Date().toISOString()}).eq('member_id',mid()).eq('date',date).eq('locked',false).select('*');
+ if(u.error)return'Not cleared: '+u.error.message;if(!u.data?.length)return'Not cleared: this day is locked';
+ S.logs[date]=patched(fromRow(u.data[0]),D[date]);return''}
 function setLogs(rows){S.logs={};rows.forEach(r=>S.logs[r.date]=fromRow(r));for(const d in D)S.logs[d]=patched(S.logs[d],D[d])}
 function saveHome(date){const H=S.home[date]||{};queue('home'+date,()=>sb.from('home_sessions').upsert({member_id:mid(),date,data:H,updated_at:new Date().toISOString()}))}
 function saveTest(kind){queue('test'+kind,()=>sb.from('tests').upsert({member_id:mid(),kind,data:S.tests[kind]||{},updated_at:new Date().toISOString()}))}
@@ -190,6 +197,7 @@ function vToday(){const w=S.W[S.date],L=S.logs[S.date]||{},H=S.home[S.date]||{},
  <fieldset style="margin-top:12px"><legend>Knees today</legend><div class="pills">${['Good','Sore','Pain'].map(v=>`<label class="pill"><input ${ds} type="radio" name="knee" data-knee value="${v}" ${H.knee===v?'checked':''}><span>${v}</span></label>`).join('')}</div></fieldset>
  <textarea ${ds} data-hf="note" rows="2" placeholder="Notes: how the legs felt, what you changed">${esc(H.note||'')}</textarea></section>`;
  if(!lk&&(w||ski()))h+=`<div class="lock"><button class="lockbtn" data-act="lock">Log day and lock</button><small class="note">Saves everything above and locks it. You can unlock later.</small></div>`;
+ const nset=setCount(L);if(!lk&&w&&nset&&S.date===S.today)h+=`<div class="lock" style="margin-top:28px"><button class="ghost" data-act="clear">Clear sets and start over</button><small class="note">Deletes the ${nset} set${nset>1?'s':''} logged today, on the phone and the watch. Your notes stay.</small></div>`;
  return h}
 function vPrep(){const cw=wkOf(ymd(new Date())),last=S.trip?Math.max(8,wkOf(S.trip)):8,rows=[];
  for(let w=1;w<=last;w++){const s=ymd(new Date(pd(START).getTime()+(w-1)*7*864e5)),e=ymd(new Date(pd(s).getTime()+6*864e5));
@@ -331,6 +339,7 @@ m.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)re
  if(a==='prev'||a==='next'){const x=pd(S.date);x.setDate(x.getDate()+(a==='next'?1:-1));S.date=ymd(x);render()}
  else if(a==='lock'){saveLog(S.date,p=>{p.locked=true;p.loggedAt=new Date().toISOString()});render();scrollTo({top:0})}
  else if(a==='unlock'){if(!twice('Tap again to unlock'))return;saveLog(S.date,p=>{p.locked=false;delete p.loggedAt});render()}
+ else if(a==='clear'){if(!twice('Tap again to delete them'))return;b.disabled=true;status('Clearing…');let e;try{e=await clearSets(S.date)}catch(x){e='Not cleared: '+x.message}render();if(!e)scrollTo({top:0});status(e||'Sets cleared. Open Training Log on the watch to start over.')}
  else if(a==='add'){saveLog(S.date,p=>{p.sets=p.sets||{};const q=p.sets[b.dataset.k]=p.sets[b.dataset.k]||{};q[b.dataset.n]=q[b.dataset.n]||{}});render()}
  else if(a==='pair'){const r=await sb.rpc('create_pair_code');if(r.error){status('Could not make a code: '+r.error.message);return}S.pair={code:r.data,until:new Date(Date.now()+6e5).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})};render()}
  else if(a==='unpair'){if(!twice('Tap again to remove'))return;const r=await sb.from('devices').delete().eq('id',b.dataset.d);status(r.error?'Not removed':'Removed');await loadDevices();render()}
