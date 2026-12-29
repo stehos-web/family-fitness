@@ -176,6 +176,9 @@ const e1txt=(it,sets)=>{if(timed(it))return'';const e=Math.max(0,...(sets||[]).m
 function liftNames(){const n={};Object.values(S.W).forEach(w=>(w.blocks||[]).forEach(b=>b.kind==='weight'&&(b.items||[]).forEach(it=>{if(it.ex&&!timed(it)&&!n[it.ex])n[it.ex]=it.name})));return n}
 
 /* ---------- views ---------- */
+/* Log what you're holding: single-arm lifts are the one dumbbell, other dumbbell lifts are both added up.
+   An item can say so outright with "pair": true or false. Keep in step with twoDumbbells in the watch app. */
+const pairDb=it=>it.pair??(/\b(db|dumbbells?|hammer curls?|zotman curls?|farmer'?s?)\b/i.test(it.name)&&!/goblet|\bbar\b|\b(single|one|1)[ -]arm/i.test(it.name));
 function vToday(){const w=S.W[S.date],L=S.logs[S.date]||{},H=S.home[S.date]||{},lk=!!L.locked,ds=lk?'disabled':'';
  let h=`<div class="datebar"><button data-act="prev" aria-label="Previous day">‹</button><label class="dl"><span>${esc(fmt(S.date,{weekday:'long',month:'long',day:'numeric'}))}</span><input type="date" id="dp" aria-label="Pick a date" value="${esc(S.date)}"></label><button data-act="next" aria-label="Next day">›</button></div>`;
  if(ski()){const ph=phase(S.date),wk=wkOf(S.date);h+=`<p class="phase">${wk>=1?`Ski prep week ${wk} · `:''}<b>${esc(ph.n)}</b>: ${esc(ph.t)}</p>`}
@@ -186,8 +189,8 @@ function vToday(){const w=S.W[S.date],L=S.logs[S.date]||{},H=S.home[S.date]||{},
    (b.items||[]).forEach(it=>{h+=`<div class="item"><div class="ih"><b>${esc(it.name)}</b><span class="rx">${esc(it.rx||'')}</span></div>`;
     (it.notes||[]).forEach(n=>h+=`<p class="note">${esc(n)}</p>`);
     if(b.kind==='weight'&&it.ex){const last=lastFor(it.ex,S.date);if(last)h+=`<p class="last">${esc(lastTxt(last))}</p>`;
-     const sets=L.sets?.[it.id]||[],n=Math.max(it.sets||3,sets.length),dr=defR(it);h+='<div class="sets">';
-     for(let i=0;i<n;i++){const r=sets[i]?.r;h+=`<div class="set"><span>Set ${i+1}</span><input ${ds} type="number" inputmode="decimal" step="any" placeholder="lb" aria-label="${esc(it.name)} set ${i+1} weight" data-k="${esc(it.id)}" data-i="${i}" data-f="w" data-dr="${esc(dr)}" value="${esc(sets[i]?.w??'')}"><span>×</span><input ${ds} type="number" inputmode="numeric" placeholder="reps" aria-label="${esc(it.name)} set ${i+1} reps" data-k="${esc(it.id)}" data-i="${i}" data-f="r" data-dr="${esc(dr)}" value="${esc(r===''||r==null?dr:r)}"></div>`}
+     const sets=L.sets?.[it.id]||[],n=Math.max(it.sets||3,sets.length),dr=defR(it);if(pairDb(it))h+='<p class="note">Weight = both dumbbells added together.</p>';h+='<div class="sets">';
+     for(let i=0;i<n;i++){const r=sets[i]?.r;h+=`<div class="set"><span>Set ${i+1}</span><input ${ds} type="number" inputmode="decimal" step="any" placeholder="${pairDb(it)?'lb total':'lb'}" aria-label="${esc(it.name)} set ${i+1} weight" data-k="${esc(it.id)}" data-i="${i}" data-f="w" data-dr="${esc(dr)}" value="${esc(sets[i]?.w??'')}"><span>×</span><input ${ds} type="number" inputmode="numeric" placeholder="reps" aria-label="${esc(it.name)} set ${i+1} reps" data-k="${esc(it.id)}" data-i="${i}" data-f="r" data-dr="${esc(dr)}" value="${esc(r===''||r==null?dr:r)}"></div>`}
      h+=`</div><p class="last" data-e1="${esc(it.id)}">${esc(e1txt(it,sets))}</p>${lk?'':`<button class="ghost" data-act="add" data-k="${esc(it.id)}" data-n="${n}">+ Add set</button>`}`}
     h+='</div>'});
    h+=`<label class="chk"><input ${ds} type="checkbox" data-done="${bi}" ${L.done?.[bi]?'checked':''}> Block done</label><textarea ${ds} data-bn="${bi}" rows="1" placeholder="Note (optional)">${esc(L.notes?.[bi]||'')}</textarea></section>`})}
