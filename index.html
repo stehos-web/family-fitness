@@ -344,6 +344,8 @@ function parseW(txt){const known={};S.allW.forEach(w=>(w.blocks||[]).forEach(b=>
   if(b.kind==='weight')it.ex=known[p[0].toLowerCase()]||slug(p[0]);b.items.push(it)});return blocks}
 function toText(blocks){return (blocks||[]).map(b=>[`# ${b.name} | ${b.kind}${b.note?' | '+b.note:''}`].concat((b.items||[]).map(it=>{const rx=String(it.rx||'').split(' · ');const sr=it.sets&&it.reps?`${it.sets}x${it.reps}`:rx[0]||'';const rest=it.sets?rx.slice(1).join(' · '):rx.slice(1).join(' · ');return [it.name,sr,rest].concat(it.notes?.length?[it.notes.join('; ')]:[]).join(' | ').replace(/( \| )+$/,'')})).join('\n')).join('\n')}
 const clash=(date,ids,skip)=>S.members.filter(m=>ids.includes(m.id)&&S.allW.some(w=>w.id!==skip&&w.date===date&&(w.workout_assignments||[]).some(a=>a.member_id===m.id))).map(m=>m.name);
+/* Only the member list, so a half-typed workout above it isn't lost. */
+function redrawMembers(){const o=$('#fam');if(!o)return;const t=document.createElement('template');t.innerHTML=vAdmin();o.replaceWith(t.content.querySelector('#fam'))}
 function vAdmin(){const act=S.members.filter(m=>m.active);
  const chips=(w)=>act.map(m=>`<label class="pill"><input type="checkbox" data-as="${esc(w.id)}" data-m="${esc(m.id)}" ${(w.workout_assignments||[]).some(a=>a.member_id===m.id)?'checked':''}><span>${esc(m.name)}</span></label>`).join('');
  return `<h2>Admin</h2>
@@ -355,9 +357,11 @@ function vAdmin(){const act=S.members.filter(m=>m.active);
  <fieldset><legend>Assign to</legend><div class="pills">${act.map(m=>`<label class="pill"><input type="checkbox" name="wm" value="${esc(m.id)}" ${m.id===S.me.id?'checked':''}><span>${esc(m.name)}</span></label>`).join('')}</div></fieldset>
  <button class="pri" type="submit">Save workout</button></form></section>
  <section class="card"><h3>Workouts and who has them</h3>${S.allW.length?S.allW.map(w=>`<div class="item"><div class="wrow"><b>${esc(fmt(w.date))} · ${esc(w.label||'Workout')}</b><button data-act="wdel" data-w="${esc(w.id)}">Delete</button></div><div class="pills">${chips(w)}</div></div>`).join(''):'<p class="note">No workouts yet.</p>'}</section>
- <section class="card"><h3>Family members</h3>${S.members.map(m=>`<div class="item"><div class="wrow"><b>${esc(m.name)}</b><span class="tag">${m.user_id?'Signed in before':'Not signed in yet'}</span></div>
+ <section class="card" id="fam"><h3>Family members</h3>${S.members.map(m=>`<div class="item"><div class="wrow"><b>${esc(m.name)}</b><span class="tag">${m.user_id?'Signed in before':'Not signed in yet'}</span></div>
  <label class="f" style="margin-top:6px">Email they sign in with<input type="email" data-me="${esc(m.id)}" value="${esc(m.email||'')}"></label>
- <div class="pills"><label class="pill"><input type="checkbox" data-mf="active" data-m="${esc(m.id)}" ${m.active?'checked':''} ${m.id===S.me.id?'disabled':''}><span>Active</span></label><label class="pill"><input type="checkbox" data-mf="ski_prep" data-m="${esc(m.id)}" ${m.ski_prep?'checked':''}><span>Ski prep tabs</span></label></div></div>`).join('')}
+ <div class="pills"><label class="pill"><input type="checkbox" data-mf="active" data-m="${esc(m.id)}" ${m.active?'checked':''} ${m.id===S.me.id?'disabled':''}><span>Active</span></label><label class="pill"><input type="checkbox" data-mf="ski_prep" data-m="${esc(m.id)}" ${m.ski_prep?'checked':''}><span>Ski prep tabs</span></label></div>
+ ${!m.active||m.id===S.me.id?'':S.code?.id===m.id?`<p style="font:700 44px/1.1 'Barlow Condensed',sans-serif;letter-spacing:5px;text-align:center;margin:14px 0 6px">${esc(S.code.code)}</p><p class="note" style="text-align:center">On ${esc(m.name)}'s phone: open the app, tap <b>I have a code</b>, then enter <b>${esc(S.code.email)}</b> and this code. It works once, and a new code replaces it.</p><button data-act="code" data-m="${esc(m.id)}" style="width:100%">Make a new code</button>`
+ :m.email?`<button data-act="code" data-m="${esc(m.id)}" style="width:100%;margin-top:10px">Get sign-in code</button>`:'<p class="note">Save an email to get a sign-in code. Nothing is sent to it.</p>'}</div>`).join('')}
  <p class="note">Each person's logged weights and notes are private to them. Admin only controls workouts and who's on the list.</p></section>`}
 
 function vWatch(){const dv=S.devices||[];
@@ -407,7 +411,7 @@ m.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
  else if(d.gdone){const g=S.goals.find(x=>x.id===d.gdone);if(g){g.done=t.checked;saveGoal(g);render()}}
  else if(d.as){const w=S.allW.find(x=>x.id===d.as),c=t.checked&&w?clash(w.date,[d.m],w.id):[];if(c.length){t.checked=false;status(`${c[0]} already has a workout that day`);return}status('Saving…');const r=t.checked?await sb.from('workout_assignments').insert({workout_id:d.as,member_id:d.m}):await sb.from('workout_assignments').delete().eq('workout_id',d.as).eq('member_id',d.m);
   status(r.error?'Not saved: '+r.error.message:'Saved');await loadMine();await loadAdmin()}
- else if(d.me){const r=await sb.from('members').update({email:t.value.trim()||null}).eq('id',d.me);status(r.error?'Not saved: '+r.error.message:'Saved');await loadAdmin()}
+ else if(d.me){const r=await sb.from('members').update({email:t.value.trim()||null}).eq('id',d.me);status(r.error?'Not saved: '+r.error.message:'Saved');S.code=null;await loadAdmin();if(view()==='admin'&&!r.error)redrawMembers()}
  else if(d.mf){const r=await sb.from('members').update({[d.mf]:t.checked}).eq('id',d.m);status(r.error?'Not saved: '+r.error.message:'Saved');await loadAdmin();if(d.m===S.me.id){S.me[d.mf]=t.checked}render()}});
 m.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
  const twice=(label)=>{if(!b.dataset.sure){b.dataset.sure='1';const o=b.textContent;b.textContent=label;setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent=o}},4000);return false}return true};
@@ -424,6 +428,9 @@ m.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)re
  else if(a==='pair'){const r=await sb.rpc('create_pair_code');if(r.error){status('Could not make a code: '+r.error.message);return}S.pair={code:r.data,until:new Date(Date.now()+6e5).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})};render()}
  else if(a==='unpair'){if(!twice('Tap again to remove'))return;const r=await sb.from('devices').delete().eq('id',b.dataset.d);status(r.error?'Not removed':'Removed');await loadDevices();render()}
  else if(a==='gdel'){if(!twice('Tap again to delete'))return;const r=await sb.from('goals').delete().eq('id',b.dataset.g);if(!r.error)S.goals=S.goals.filter(g=>g.id!==b.dataset.g);status(r.error?'Not deleted':'Deleted');render()}
+ else if(a==='code'){b.disabled=true;S.code=null;status('Making a code…');const who=b.dataset.m,r=await sb.functions.invoke('sign-in-code',{body:{member_id:who}}).catch(e=>({error:e}));
+  let msg='';if(r.error){msg='No code made. Check your connection and try again.';try{msg=(await r.error.context.json()).error||msg}catch(e){}}else S.code={id:who,code:r.data.code,email:r.data.email};
+  status(msg||'Code ready');redrawMembers()}
  else if(a==='wdel'){if(!twice('Tap again to delete'))return;const r=await sb.from('workouts').delete().eq('id',b.dataset.w);status(r.error?'Not deleted':'Deleted');await loadMine();await loadAdmin();render()}});
 m.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;
  if(f.id==='gf'){const g={member_id:mid(),title:$('#gt').value.trim(),ex:$('#gx').value||null,target:$('#gn').value===''?null:+$('#gn').value,unit:$('#gu').value.trim()||($('#gx').value?'lb':null),due:$('#gd').value||null};
@@ -473,18 +480,19 @@ addEventListener('online',()=>{if(failed)load();else refresh().catch(()=>{})});
 function noMember(){S.me=null;$('#nav').innerHTML='';$('#tk').hidden=true;
  $('#m').innerHTML=`<div class="card auth"><h3>Not on the family list</h3><p class="note">This email isn't set up yet. Ask Seth to add it on the Admin tab, then sign in again.</p><button id="so">Sign out</button></div>`;
  $('#so').onclick=async()=>{await sb.auth.signOut();showLogin()};status('')}
-function mailErr(e){const t=e.message||'';return /not authorized/i.test(t+e.code)?"Sign-in emails can't go to this address yet. Ask Seth to finish the email setup in Supabase.":/rate limit/i.test(t)?'Too many sign-in emails were sent. Wait an hour and try again.':t}
-function showLogin(sent){S.me=null;$('#hso').innerHTML='';$('#nav').innerHTML='';$('#tk').hidden=true;$('#who').textContent='';status('');
- $('#m').innerHTML=sent?`<div class="card auth"><h3>Check your email</h3><p class="note">We sent a sign-in email to ${esc(S.email)}. Open it on this phone and tap the link. If the email also shows a code, you can type it here instead.</p>
- <form id="cf" style="display:grid;gap:10px;margin-top:10px"><label class="f">Code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label><button class="pri" type="submit">Sign in</button><button type="button" id="back">Use a different email</button></form><p class="note" id="err"></p></div>`
- :`<div class="card auth"><h3>Sign in</h3><p class="note">Use the email Seth set up for you. You'll stay signed in on this phone.</p>
- <form id="lf" style="display:grid;gap:10px;margin-top:10px"><label class="f">Email<input id="em" type="email" autocomplete="email" required value="${esc(S.email)}"></label><button class="pri" type="submit">Email me a sign-in link</button></form><p class="note" id="err">${authErr&&!S.email?esc(authErr)+'. Ask for a new link.':''}</p></div>`;
+function mailErr(e){const t=e.message||'';return /not authorized/i.test(t+e.code)?"Sign-in emails can't go to this address. Ask Seth for a sign-in code, then tap I have a code.":/rate limit/i.test(t)?'Too many sign-in emails were sent. Wait an hour and try again.':t}
+function showLogin(sent,typed){S.me=null;$('#hso').innerHTML='';$('#nav').innerHTML='';$('#tk').hidden=true;$('#who').textContent='';status('');
+ $('#m').innerHTML=sent||typed?`<div class="card auth">${typed?`<h3>Enter your code</h3><p class="note">Seth can make a code for you. You only need it once on this phone.</p>`:`<h3>Check your email</h3><p class="note">We sent a sign-in email to ${esc(S.email)}. Open it on this phone and tap the link. If the email also shows a code, you can type it here instead.</p>`}
+ <form id="cf" style="display:grid;gap:10px;margin-top:10px">${typed?`<label class="f">Email<input id="cem" type="email" autocomplete="email" required value="${esc(S.email)}"></label>`:''}<label class="f">Code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required></label><button class="pri" type="submit">Sign in</button><button type="button" id="back">${typed?'Back':'Use a different email'}</button></form><p class="note" id="err"></p></div>`
+ :`<div class="card auth"><h3>Sign in</h3><p class="note">Got a code from Seth? Tap I have a code. You'll stay signed in on this phone.</p>
+ <form id="lf" style="display:grid;gap:10px;margin-top:10px"><label class="f">Email<input id="em" type="email" autocomplete="email" required value="${esc(S.email)}"></label><button class="pri" type="submit">Email me a sign-in link</button><button type="button" id="have">I have a code</button></form><p class="note" id="err">${authErr&&!S.email?esc(authErr)+'. Ask for a new link.':''}</p></div>`;
  const lf=$('#lf'),cf=$('#cf');
  if(lf)lf.onsubmit=async e=>{e.preventDefault();S.email=$('#em').value.trim();$('#err').textContent='Sending…';
   const r=await sb.auth.signInWithOtp({email:S.email,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:true}});
   if(r.error)$('#err').textContent=mailErr(r.error);else showLogin(true)};
- if(cf){$('#back').onclick=()=>showLogin(false);cf.onsubmit=async e=>{e.preventDefault();$('#err').textContent='Checking…';
-  const r=await sb.auth.verifyOtp({email:S.email,token:$('#code').value.trim(),type:'email'});if(r.error)$('#err').textContent=r.error.message}}}
+ if(lf)$('#have').onclick=()=>{S.email=$('#em').value.trim();showLogin(false,true)};
+ if(cf){$('#back').onclick=()=>showLogin(false);cf.onsubmit=async e=>{e.preventDefault();if(typed)S.email=$('#cem').value.trim();$('#err').textContent='Checking…';
+  const r=await sb.auth.verifyOtp({email:S.email,token:$('#code').value.replace(/\D/g,''),type:'email'});if(r.error)$('#err').textContent=/expired|invalid/i.test(r.error.message)?'That code is wrong, already used or expired. Check the email and code, or ask Seth for a new one.':r.error.message}}}
 addEventListener('hashchange',async()=>{if(view()==='watch'&&S.me){await loadDevices()}render()});
 let started=false;
 sb.auth.onAuthStateChange((ev,session)=>{if(session&&!started){started=true;setTimeout(load,0)}else if(!session){started=false;showLogin(false)}});
