@@ -2,6 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0d2a3f"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <title>Family Training Log</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d2a3f'/%3E%3Cpath d='M12 46 L28 20 L36 32 L42 24 L54 46 Z' fill='%23fff'/%3E%3Cpath d='M28 20 L33 28 L28 26 L24 28 Z' fill='%23d9342b'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -80,14 +82,17 @@ pre.fmt{background:var(--field);border:1px solid var(--line);border-radius:10px;
 @media(max-width:600px){.top{flex-wrap:wrap}.row2{grid-template-columns:minmax(0,1fr)}h2{font-size:26px}.pct{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (prefers-reduced-motion:no-preference){.card{animation:in .25s ease-out}@keyframes in{from{opacity:0;transform:translateY(6px)}}}
 </style></head><body>
-<header><div class="top"><div><h1>Training Log</h1><p><span id="who"></span><span id="st">Loading…</span></p></div><div class="ticket" id="tk" hidden></div></div>
+<header><div class="top"><div><h1>Training Log</h1><p><span id="who"></span><span id="st">Loading…</span><span id="hso"></span></p></div><div class="ticket" id="tk" hidden></div></div>
 <nav id="nav"></nav></header>
 <main id="m"><div class="card"><p>Loading…</p></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
-{
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(!window.supabase)document.querySelector('#m').innerHTML='<div class="card auth"><h3>Couldn\'t open the app</h3><p class="note">Check your connection and try again. Nothing you logged is lost.</p><button class="pri" onclick="location.reload()">Try again</button></div>';
+else{
 const SB_URL='https://likovlzgsjbbpankfsvo.supabase.co';
 const SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxpa292bHpnc2piYnBhbmtmc3ZvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNzk0MjQsImV4cCI6MjExMTc1NTQyNH0.HH1q1vnXU5ok4FaH4YsFXNHrOGtyOZWQ2tM7rCYSQKA';
+const authErr=new URLSearchParams(location.hash.slice(1)).get('error_description');if(authErr)history.replaceState(null,'',location.pathname);
 const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -99,7 +104,7 @@ const days=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
 const slug=s=>String(s).toLowerCase().replace(/\(.*?\)/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const START='2026-12-01';
 const PH=[[1,2,'Control','No jumping. Holds of 30–45 seconds. Run baseline tests.'],[3,4,'Endurance and agility','Wall sit 60–90 s, 4–5 s lowering, quick feet and low hops begin.'],[5,6,'Dynamic control','Skater hop-and-stick, lateral hops, wall sit up to 2 minutes.'],[7,99,'Ski circuit','The ski circuit replaces Session B. Retest in mid-January.']];
-const S={date:ymd(new Date()),me:null,members:[],admin:false,W:{},logs:{},home:{},tests:{},trip:'',goals:[],allW:[],ex:'',email:''};
+const S={date:ymd(new Date()),today:ymd(new Date()),me:null,members:[],admin:false,W:{},logs:{},home:{},tests:{},trip:'',goals:[],allW:[],ex:'',email:''};
 let ro=null;
 function status(t){$('#st').textContent=t}
 const wkOf=d=>Math.floor(days(START,d)/7)+1;
@@ -110,12 +115,31 @@ const ski=()=>!!S.me?.ski_prep;
 /* ---------- saving ---------- */
 const timers={},pend={},busy={};
 function queue(key,fn){pend[key]=fn;clearTimeout(timers[key]);timers[key]=setTimeout(()=>flush(key),600);status('Saving…')}
-async function flush(key){if(busy[key]||!pend[key])return;busy[key]=true;const fn=pend[key];delete pend[key];
- try{const {error}=await fn();status(error?'Not saved: '+error.message:'Saved')}catch(e){status('Not saved. Check your connection.')}
- busy[key]=false;if(pend[key])flush(key)}
+async function flush(key){clearTimeout(timers[key]);if(busy[key]||!pend[key])return;busy[key]=true;const fn=pend[key];delete pend[key];let err=null;
+ try{err=(await fn())?.error||null}catch(e){err=e}
+ busy[key]=false;
+ if(err){if(!pend[key])pend[key]=fn;clearTimeout(timers[key]);timers[key]=setTimeout(()=>flush(key),10000);status(navigator.onLine===false?'Offline. Will save when you reconnect.':'Not saved yet, retrying. '+(err.message||''));return}
+ if(pend[key])flush(key);else if(!Object.keys(pend).length)status('Saved')}
+const flushAll=()=>Promise.all(Object.keys(pend).map(flush));
 const mid=()=>S.me.id;
-function saveLog(date){const L=S.logs[date]||{};const {locked,loggedAt,...data}=L;
- queue('log'+date,()=>sb.from('logs').upsert({member_id:mid(),date,data,locked:!!locked,logged_at:loggedAt||null,updated_at:new Date().toISOString()}))}
+/* Log edits are kept as small patches (also on the phone, so closing the app loses nothing) and merged into the
+   newest saved copy, so sets logged on the watch are never overwritten by an older copy on the phone. */
+let D={};
+const dKey=()=>'ftl-unsaved-'+mid();
+function keepD(){try{Object.keys(D).length?localStorage.setItem(dKey(),JSON.stringify(D)):localStorage.removeItem(dKey())}catch(e){}}
+function readD(){try{D=JSON.parse(localStorage.getItem(dKey()))||{}}catch(e){D={}}}
+function patched(log,p){const o=JSON.parse(JSON.stringify(log||{}));if(!p)return o;
+ for(const k in p.sets||{}){o.sets=o.sets||{};const arr=o.sets[k]=o.sets[k]||[];for(const i in p.sets[k]){while(arr.length<=+i)arr.push({w:'',r:''});arr[i]={...arr[i],...p.sets[k][i]}}}
+ if(p.done)o.done={...(o.done||{}),...p.done};if(p.notes)o.notes={...(o.notes||{}),...p.notes};
+ if('locked' in p){o.locked=p.locked;if(p.loggedAt)o.loggedAt=p.loggedAt}return o}
+const fromRow=r=>r?{...r.data,locked:r.locked,loggedAt:r.logged_at}:{};
+function saveLog(date,fn){fn(D[date]=D[date]||{});keepD();S.logs[date]=patched(S.logs[date],D[date]);queue('log'+date,()=>sendLog(date))}
+async function sendLog(date){if(!D[date])return{};const sent=JSON.stringify(D[date]);
+ const r=await sb.from('logs').select('data,locked,logged_at').eq('member_id',mid()).eq('date',date).maybeSingle();if(r.error)return r;
+ const {locked,loggedAt,...data}=patched(fromRow(r.data),JSON.parse(sent));
+ const u=await sb.from('logs').upsert({member_id:mid(),date,data,locked:!!locked,logged_at:loggedAt||null,updated_at:new Date().toISOString()});if(u.error)return u;
+ if(JSON.stringify(D[date])===sent)delete D[date];keepD();S.logs[date]=patched({...data,locked,loggedAt},D[date]);return{}}
+function setLogs(rows){S.logs={};rows.forEach(r=>S.logs[r.date]=fromRow(r));for(const d in D)S.logs[d]=patched(S.logs[d],D[d])}
 function saveHome(date){const H=S.home[date]||{};queue('home'+date,()=>sb.from('home_sessions').upsert({member_id:mid(),date,data:H,updated_at:new Date().toISOString()}))}
 function saveTest(kind){queue('test'+kind,()=>sb.from('tests').upsert({member_id:mid(),kind,data:S.tests[kind]||{},updated_at:new Date().toISOString()}))}
 function saveTrip(){queue('trip',()=>sb.from('member_settings').upsert({member_id:mid(),key:'trip',value:S.trip||null}))}
@@ -133,9 +157,14 @@ function cur1(ex){const p=series(ex);if(!p.length||p.timed)return 0;return Math.
 function trend(pts){const q=pts.slice(-6);if(q.length<3)return null;const x=q.map(p=>days(q[0].d,p.d)),y=q.map(p=>p.v);if(x[x.length-1]<10)return null;
  const n=q.length,mx=x.reduce((a,b)=>a+b)/n,my=y.reduce((a,b)=>a+b)/n;let num=0,den=0;x.forEach((xi,i)=>{num+=(xi-mx)*(y[i]-my);den+=(xi-mx)**2});if(!den)return null;
  const sl=num/den,ic=my-sl*mx,tgt=S.trip||ymd(new Date(Date.now()+28*864e5));return{wk:sl*7,tgt,proj:ic+sl*days(q[0].d,tgt),x0:q[0].d,ic,sl}}
-function lastFor(ex,before){let best=null;
- Object.keys(S.W).filter(d=>d<before).sort().reverse().some(d=>{const L=S.logs[d];if(!L?.sets)return false;
-  (S.W[d].blocks||[]).forEach(b=>(b.items||[]).forEach(it=>{if(it.ex!==ex)return;(L.sets[it.id]||[]).forEach(s=>{if(s&&s.w!==''&&s.w!=null&&(!best||s.w>best.w))best={w:s.w,r:s.r,date:d}})}));return !!best});return best}
+function lastFor(ex,before){let hit=null;
+ Object.keys(S.W).filter(d=>d<before).sort().reverse().some(d=>{const L=S.logs[d];if(!L?.sets)return false;const sets=[];
+  (S.W[d].blocks||[]).forEach(b=>(b.items||[]).forEach(it=>{if(it.ex!==ex)return;(L.sets[it.id]||[]).forEach(x=>{if(x&&x.w!==''&&x.w!=null)sets.push(x)})}));
+  if(sets.length){hit={date:d,sets,best:sets.reduce((a,b)=>(+b.w>+a.w?b:a))};return true}return false});
+ return hit}
+function lastTxt(l){const parts=[];let prev=null,n=0;
+ l.sets.forEach(x=>{const k=`${x.w}×${x.r||'?'}`;if(k===prev)n++;else{if(prev)parts.push(n>1?`${prev} (${n} sets)`:prev);prev=k;n=1}});if(prev)parts.push(n>1?`${prev} (${n} sets)`:prev);
+ return `Last time, ${fmt(l.date,{month:'short',day:'numeric'})}: ${parts.join(', ')}`}
 const e1txt=(it,sets)=>{if(timed(it))return'';const e=Math.max(0,...(sets||[]).map(s=>s&&s.w!==''?e1(s.w,s.r):0));return e?`Today's estimated 1-rep max: ${r5(e)} lb`:''};
 function liftNames(){const n={};Object.values(S.W).forEach(w=>(w.blocks||[]).forEach(b=>b.kind==='weight'&&(b.items||[]).forEach(it=>{if(it.ex&&!timed(it)&&!n[it.ex])n[it.ex]=it.name})));return n}
 
@@ -149,7 +178,7 @@ function vToday(){const w=S.W[S.date],L=S.logs[S.date]||{},H=S.home[S.date]||{},
    if(b.note)h+=`<p class="note">${esc(b.note)}</p>`;
    (b.items||[]).forEach(it=>{h+=`<div class="item"><div class="ih"><b>${esc(it.name)}</b><span class="rx">${esc(it.rx||'')}</span></div>`;
     (it.notes||[]).forEach(n=>h+=`<p class="note">${esc(n)}</p>`);
-    if(b.kind==='weight'&&it.ex){const last=lastFor(it.ex,S.date);if(last)h+=`<p class="last">Last time: ${esc(last.w)} lb × ${esc(last.r||'?')} on ${esc(fmt(last.date,{month:'short',day:'numeric'}))}</p>`;
+    if(b.kind==='weight'&&it.ex){const last=lastFor(it.ex,S.date);if(last)h+=`<p class="last">${esc(lastTxt(last))}</p>`;
      const sets=L.sets?.[it.id]||[],n=Math.max(it.sets||3,sets.length),dr=defR(it);h+='<div class="sets">';
      for(let i=0;i<n;i++){const r=sets[i]?.r;h+=`<div class="set"><span>Set ${i+1}</span><input ${ds} type="number" inputmode="decimal" step="any" placeholder="lb" aria-label="${esc(it.name)} set ${i+1} weight" data-k="${esc(it.id)}" data-i="${i}" data-f="w" data-dr="${esc(dr)}" value="${esc(sets[i]?.w??'')}"><span>×</span><input ${ds} type="number" inputmode="numeric" placeholder="reps" aria-label="${esc(it.name)} set ${i+1} reps" data-k="${esc(it.id)}" data-i="${i}" data-f="r" data-dr="${esc(dr)}" value="${esc(r===''||r==null?dr:r)}"></div>`}
      h+=`</div><p class="last" data-e1="${esc(it.id)}">${esc(e1txt(it,sets))}</p>${lk?'':`<button class="ghost" data-act="add" data-k="${esc(it.id)}" data-n="${n}">+ Add set</button>`}`}
@@ -223,7 +252,8 @@ Tempo back squat | 5x3 | rest 2:00 | 3 s down, 1 s pause
 Good morning | 3x10 | rest 1:30
 # Block A | comment | 3 rounds
 Air squat | x8`;
-function parseW(txt){const blocks=[];let b=null,n=0;
+function parseW(txt){const known={};S.allW.forEach(w=>(w.blocks||[]).forEach(b=>(b.items||[]).forEach(it=>{const k=String(it.name).toLowerCase();if(it.ex&&!known[k])known[k]=it.ex})));
+ const blocks=[];let b=null,n=0;
  txt.split('\n').map(l=>l.trim()).filter(Boolean).forEach(l=>{
   if(l.startsWith('#')){const p=l.replace(/^#+/,'').split('|').map(s=>s.trim());const k=(p[1]||'weight').toLowerCase();
    b={name:p[0]||'Block',kind:/comment/.test(k)?'comment':/complet/.test(k)?'completion':'weight',items:[]};if(p[2])b.note=p[2];blocks.push(b);return}
@@ -233,8 +263,9 @@ function parseW(txt){const blocks=[];let b=null,n=0;
   if(sr){it.sets=+sr[1];it.reps=sr[2].replace(/\s/g,'');}
   it.rx=[p[1]?(sr?`${it.sets} × ${it.reps}`:p[1]):'',p[2]||''].filter(Boolean).join(' · ');
   if(p[3])it.notes=p.slice(3).join('|').split(';').map(s=>s.trim()).filter(Boolean);
-  if(b.kind==='weight')it.ex=slug(p[0]);b.items.push(it)});return blocks}
-function toText(blocks){return (blocks||[]).map(b=>[`# ${b.name} | ${b.kind}${b.note?' | '+b.note:''}`].concat((b.items||[]).map(it=>{const rx=String(it.rx||'').split(' · ');const sr=it.sets?`${it.sets}x${it.reps}`:rx[0]||'';const rest=it.sets?rx.slice(1).join(' · '):rx.slice(1).join(' · ');return [it.name,sr,rest].concat(it.notes?.length?[it.notes.join('; ')]:[]).join(' | ').replace(/( \| )+$/,'')})).join('\n')).join('\n')}
+  if(b.kind==='weight')it.ex=known[p[0].toLowerCase()]||slug(p[0]);b.items.push(it)});return blocks}
+function toText(blocks){return (blocks||[]).map(b=>[`# ${b.name} | ${b.kind}${b.note?' | '+b.note:''}`].concat((b.items||[]).map(it=>{const rx=String(it.rx||'').split(' · ');const sr=it.sets&&it.reps?`${it.sets}x${it.reps}`:rx[0]||'';const rest=it.sets?rx.slice(1).join(' · '):rx.slice(1).join(' · ');return [it.name,sr,rest].concat(it.notes?.length?[it.notes.join('; ')]:[]).join(' | ').replace(/( \| )+$/,'')})).join('\n')).join('\n')}
+const clash=(date,ids,skip)=>S.members.filter(m=>ids.includes(m.id)&&S.allW.some(w=>w.id!==skip&&w.date===date&&(w.workout_assignments||[]).some(a=>a.member_id===m.id))).map(m=>m.name);
 function vAdmin(){const act=S.members.filter(m=>m.active);
  const chips=(w)=>act.map(m=>`<label class="pill"><input type="checkbox" data-as="${esc(w.id)}" data-m="${esc(m.id)}" ${(w.workout_assignments||[]).some(a=>a.member_id===m.id)?'checked':''}><span>${esc(m.name)}</span></label>`).join('');
  return `<h2>Admin</h2>
@@ -251,8 +282,15 @@ function vAdmin(){const act=S.members.filter(m=>m.active);
  <div class="pills"><label class="pill"><input type="checkbox" data-mf="active" data-m="${esc(m.id)}" ${m.active?'checked':''} ${m.id===S.me.id?'disabled':''}><span>Active</span></label><label class="pill"><input type="checkbox" data-mf="ski_prep" data-m="${esc(m.id)}" ${m.ski_prep?'checked':''}><span>Ski prep tabs</span></label></div></div>`).join('')}
  <p class="note">Each person's logged weights and notes are private to them. Admin only controls workouts and who's on the list.</p></section>`}
 
+function vWatch(){const dv=S.devices||[];
+ return `<h2>Watch</h2><section class="card"><h3>Pair a watch</h3><p class="note">Open Training Log on your Wear OS watch, tap Pair, and say or type this code. It works once and expires in 10 minutes.</p>
+ ${S.pair?`<p style="font:700 56px/1 'Barlow Condensed',sans-serif;letter-spacing:6px;text-align:center;margin:16px 0">${esc(S.pair.code)}</p><p class="note" style="text-align:center">Expires at ${esc(S.pair.until)}</p>`:''}
+ <button class="pri" data-act="pair" style="width:100%;margin-top:8px">${S.pair?'Make a new code':'Get a pairing code'}</button></section>
+ <section class="card"><h3>Paired watches</h3>${dv.length?dv.map(d=>`<div class="item wrow"><span><b>${esc(d.name||'Watch')}</b><br><small class="note">Paired ${esc(new Date(d.created_at).toLocaleDateString('en-US',{month:'short',day:'numeric'}))}${d.last_used?` · last used ${esc(new Date(d.last_used).toLocaleDateString('en-US',{month:'short',day:'numeric'}))}`:''}</small></span><button data-act="unpair" data-d="${esc(d.id)}">Remove</button></div>`).join(''):'<p class="note">None yet.</p>'}
+ <p class="note">Removing a watch signs it out right away. Sets saved on the watch show up here on Today.</p></section>`}
+async function loadDevices(){const r=await sb.from('devices').select('id,name,created_at,last_used').order('created_at');S.devices=r.data||[]}
 /* ---------- shell ---------- */
-const VIEWS={today:['Today',vToday],progress:['Progress',vProgress],goals:['Goals',vGoals],prep:['Ski prep',vPrep,ski],tests:['Tests',vTests,ski],admin:['Admin',vAdmin,()=>S.admin]};
+const VIEWS={today:['Today',vToday],progress:['Progress',vProgress],goals:['Goals',vGoals],prep:['Ski prep',vPrep,ski],tests:['Tests',vTests,ski],watch:['Watch',vWatch],admin:['Admin',vAdmin,()=>S.admin]};
 const ok=k=>!VIEWS[k][2]||VIEWS[k][2]();
 function view(){const v=location.hash.slice(1);return VIEWS[v]&&ok(v)?v:'today'}
 function ticket(){const el=$('#tk');if(!ski()||!S.trip){el.hidden=true;return}el.hidden=false;
@@ -261,14 +299,14 @@ function render(){if(!S.me)return;const v=view();if(ro){ro.disconnect();ro=null}
  $('#nav').innerHTML=Object.keys(VIEWS).filter(ok).map(k=>`<a href="#${k}" ${k===v?'aria-current="page"':''}>${VIEWS[k][0]}</a>`).join('');
  $('#m').innerHTML=VIEWS[v][1]();if(v==='progress'&&$('#fig'))chart($('#fig'),series(S.ex));ticket()}
 function itemById(k){for(const b of S.W[S.date]?.blocks||[])for(const it of b.items||[])if(it.id===k)return it;return null}
-const L=()=>(S.logs[S.date]=S.logs[S.date]||{});
 const Hm=()=>(S.home[S.date]=S.home[S.date]||{});
 const m=$('#m');
 m.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(!S.me)return;
- if(d.k&&d.f){const l=L();l.sets=l.sets||{};const a=l.sets[d.k]=l.sets[d.k]||[];const i=+d.i;while(a.length<=i)a.push({w:'',r:''});const dr=d.dr===''?'':+d.dr;
-  a[i]={...a[i],[d.f]:t.value===''?(d.f==='r'?dr:''):+t.value};if(a[i].r===''||a[i].r==null)a[i].r=dr;saveLog(S.date);
+ if(d.k&&d.f){const i=+d.i,dr=d.dr===''?'':+d.dr,old=S.logs[S.date]?.sets?.[d.k]?.[i],ch={[d.f]:t.value===''?(d.f==='r'?dr:''):+t.value};
+  if(d.f==='w'&&(old?.r===''||old?.r==null))ch.r=dr;
+  saveLog(S.date,p=>{p.sets=p.sets||{};const q=p.sets[d.k]=p.sets[d.k]||{};q[i]={...q[i],...ch}});const a=S.logs[S.date].sets[d.k];
   const it=itemById(d.k),el=document.querySelector(`[data-e1="${CSS.escape(d.k)}"]`);if(it&&el)el.textContent=e1txt(it,a)}
- else if(d.bn!=null){const l=L();l.notes={...(l.notes||{}),[d.bn]:t.value};saveLog(S.date)}
+ else if(d.bn!=null){saveLog(S.date,p=>{p.notes={...p.notes,[d.bn]:t.value}})}
  else if(d.hf){const H=Hm();H[d.hf]=d.hf==='note'?t.value:(t.value===''?'':+t.value);saveHome(S.date)}
  else if(d.t&&d.tk!=='date'){const o=S.tests[d.t]=S.tests[d.t]||{};o[d.tk]=t.value===''?'':+t.value;saveTest(d.t)}
  else if(d.g&&d.gf){const g=S.goals.find(x=>x.id===d.g);if(g){g[d.gf]=t.value===''?null:+t.value;saveGoal(g)}}});
@@ -277,23 +315,25 @@ m.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
  else if(t.id==='trip'){S.trip=t.value;saveTrip();ticket()}
  else if(t.id==='exs'){S.ex=t.value;render()}
  else if(t.id==='wc'){const w=S.allW.find(x=>x.id===t.value);if(w){$('#wt').value=toText(w.blocks);if(!$('#wl').value)$('#wl').value=w.label||''}}
- else if(d.done!=null){const l=L();l.done={...(l.done||{}),[d.done]:t.checked};saveLog(S.date)}
+ else if(d.done!=null){saveLog(S.date,p=>{p.done={...p.done,[d.done]:t.checked}})}
  else if(d.h){Hm()[d.h]=t.checked;saveHome(S.date)}
  else if(d.knee!=null){Hm().knee=t.value;saveHome(S.date)}
  else if(d.t&&d.tk==='date'){const o=S.tests[d.t]=S.tests[d.t]||{};o.date=t.value;saveTest(d.t)}
  else if(d.t){render()}
  else if(d.g&&d.gf){render()}
  else if(d.gdone){const g=S.goals.find(x=>x.id===d.gdone);if(g){g.done=t.checked;saveGoal(g);render()}}
- else if(d.as){status('Saving…');const r=t.checked?await sb.from('workout_assignments').insert({workout_id:d.as,member_id:d.m}):await sb.from('workout_assignments').delete().eq('workout_id',d.as).eq('member_id',d.m);
+ else if(d.as){const w=S.allW.find(x=>x.id===d.as),c=t.checked&&w?clash(w.date,[d.m],w.id):[];if(c.length){t.checked=false;status(`${c[0]} already has a workout that day`);return}status('Saving…');const r=t.checked?await sb.from('workout_assignments').insert({workout_id:d.as,member_id:d.m}):await sb.from('workout_assignments').delete().eq('workout_id',d.as).eq('member_id',d.m);
   status(r.error?'Not saved: '+r.error.message:'Saved');await loadMine();await loadAdmin()}
  else if(d.me){const r=await sb.from('members').update({email:t.value.trim()||null}).eq('id',d.me);status(r.error?'Not saved: '+r.error.message:'Saved');await loadAdmin()}
  else if(d.mf){const r=await sb.from('members').update({[d.mf]:t.checked}).eq('id',d.m);status(r.error?'Not saved: '+r.error.message:'Saved');await loadAdmin();if(d.m===S.me.id){S.me[d.mf]=t.checked}render()}});
 m.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
  const twice=(label)=>{if(!b.dataset.sure){b.dataset.sure='1';const o=b.textContent;b.textContent=label;setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent=o}},4000);return false}return true};
  if(a==='prev'||a==='next'){const x=pd(S.date);x.setDate(x.getDate()+(a==='next'?1:-1));S.date=ymd(x);render()}
- else if(a==='lock'){const l=L();l.locked=true;l.loggedAt=new Date().toISOString();saveLog(S.date);render();scrollTo({top:0})}
- else if(a==='unlock'){if(!twice('Tap again to unlock'))return;L().locked=false;saveLog(S.date);render()}
- else if(a==='add'){const l=L();l.sets=l.sets||{};const arr=l.sets[b.dataset.k]=l.sets[b.dataset.k]||[];while(arr.length<=+b.dataset.n)arr.push({w:'',r:''});saveLog(S.date);render()}
+ else if(a==='lock'){saveLog(S.date,p=>{p.locked=true;p.loggedAt=new Date().toISOString()});render();scrollTo({top:0})}
+ else if(a==='unlock'){if(!twice('Tap again to unlock'))return;saveLog(S.date,p=>{p.locked=false;delete p.loggedAt});render()}
+ else if(a==='add'){saveLog(S.date,p=>{p.sets=p.sets||{};const q=p.sets[b.dataset.k]=p.sets[b.dataset.k]||{};q[b.dataset.n]=q[b.dataset.n]||{}});render()}
+ else if(a==='pair'){const r=await sb.rpc('create_pair_code');if(r.error){status('Could not make a code: '+r.error.message);return}S.pair={code:r.data,until:new Date(Date.now()+6e5).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})};render()}
+ else if(a==='unpair'){if(!twice('Tap again to remove'))return;const r=await sb.from('devices').delete().eq('id',b.dataset.d);status(r.error?'Not removed':'Removed');await loadDevices();render()}
  else if(a==='gdel'){if(!twice('Tap again to delete'))return;const r=await sb.from('goals').delete().eq('id',b.dataset.g);if(!r.error)S.goals=S.goals.filter(g=>g.id!==b.dataset.g);status(r.error?'Not deleted':'Deleted');render()}
  else if(a==='wdel'){if(!twice('Tap again to delete'))return;const r=await sb.from('workouts').delete().eq('id',b.dataset.w);status(r.error?'Not deleted':'Deleted');await loadMine();await loadAdmin();render()}});
 m.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;
@@ -301,44 +341,62 @@ m.addEventListener('submit',async e=>{e.preventDefault();const f=e.target;
   const r=await sb.from('goals').insert(g).select().single();if(r.error){status('Not saved: '+r.error.message);return}S.goals.push(r.data);status('Saved');render()}
  if(f.id==='wf'){const blocks=parseW($('#wt').value);if(!blocks.length){status('Add at least one exercise');return}
   const who=[...f.querySelectorAll('input[name=wm]:checked')].map(x=>x.value);
+  const c=clash($('#wd').value,who);if(c.length){status(`Not saved: ${c.join(' and ')} already has a workout that day`);scrollTo({top:0});return}
   const r=await sb.from('workouts').insert({date:$('#wd').value,label:$('#wl').value.trim()||null,blocks}).select().single();if(r.error){status('Not saved: '+r.error.message);return}
   if(who.length){const r2=await sb.from('workout_assignments').insert(who.map(x=>({workout_id:r.data.id,member_id:x})));if(r2.error)status('Saved, but assigning failed: '+r2.error.message)}
   status('Workout saved');await loadMine();await loadAdmin();render()}});
 
 /* ---------- data + auth ---------- */
-async function loadMine(){const r=await sb.from('workout_assignments').select('workout:workouts(*)').eq('member_id',mid());S.W={};(r.data||[]).forEach(x=>{if(x.workout)S.W[x.workout.date]=x.workout})}
+async function loadMine(){const r=await sb.from('workout_assignments').select('workout:workouts(*)').eq('member_id',mid());if(r.error)return r;S.W={};
+ (r.data||[]).map(x=>x.workout).filter(Boolean).sort((a,b)=>a.created_at<b.created_at?1:-1).forEach(w=>S.W[w.date]=w);return r}
 async function loadAdmin(){if(!S.admin)return;const [w,mm]=await Promise.all([sb.from('workouts').select('*, workout_assignments(member_id)').order('date',{ascending:false}).limit(90),sb.from('members').select('*').order('created_at')]);
- S.allW=w.data||[];S.members=mm.data||S.members}
-async function load(){status('Loading…');const c=await sb.rpc('claim_member');
- if(c.error||!c.data){return noMember()}
- const mem=await sb.from('members').select('*');S.members=mem.data||[];S.me=S.members.find(x=>x.id===c.data);if(!S.me||!S.me.active)return noMember();S.admin=!!S.me.is_admin;
+ S.allW=w.data||S.allW;S.members=mm.data||S.members}
+let loading=false,failed=false;
+async function load(){if(loading)return;loading=true;failed=false;status('Loading…');try{await loadAll()}catch(e){loadFailed(e)}loading=false}
+const must=r=>{if(r.error)throw r.error;return r};
+function loadFailed(e){failed=true;S.me=null;$('#nav').innerHTML='';$('#tk').hidden=true;status('');
+ $('#m').innerHTML=`<div class="card auth"><h3>Couldn't load your log</h3><p class="note">Check your connection and try again. Nothing you logged is lost.</p><p class="note">${esc(e?.message||'')}</p><button class="pri" id="again">Try again</button></div>`;$('#again').onclick=load}
+async function loadAll(){const c=must(await sb.rpc('claim_member'));
+ if(!c.data)return noMember();
+ const mem=must(await sb.from('members').select('*'));S.members=mem.data||[];S.me=S.members.find(x=>x.id===c.data);if(!S.me||!S.me.active)return noMember();S.admin=!!S.me.is_admin;
  $('#who').textContent=S.me.name+' · ';
  const [l,h,t,st,g]=await Promise.all([sb.from('logs').select('*').eq('member_id',mid()),sb.from('home_sessions').select('*').eq('member_id',mid()),sb.from('tests').select('*').eq('member_id',mid()),sb.from('member_settings').select('*').eq('member_id',mid()),sb.from('goals').select('*').eq('member_id',mid()).order('created_at')]);
- await loadMine();
- S.logs={};(l.data||[]).forEach(r=>S.logs[r.date]={...r.data,locked:r.locked,loggedAt:r.logged_at});
+ [l,h,t,st,g].forEach(must);must(await loadMine());
+ readD();setLogs(l.data||[]);
  S.home={};(h.data||[]).forEach(r=>S.home[r.date]=r.data||{});
  S.tests={};(t.data||[]).forEach(r=>S.tests[r.kind]=r.data||{});
  S.trip=(st.data||[]).find(r=>r.key==='trip')?.value||'';
  S.goals=g.data||[];
- await loadAdmin();
- const so=document.createElement('button');so.textContent='Sign out';so.onclick=async()=>{await sb.auth.signOut();location.hash='';location.reload()};
- $('#st').replaceChildren(document.createTextNode('Up to date · '),so);
- render()}
+ await loadAdmin();await loadDevices();
+ const so=document.createElement('button');so.textContent='Sign out';so.onclick=async()=>{await flushAll();await sb.auth.signOut();location.hash='';location.reload()};
+ $('#hso').replaceChildren(document.createTextNode(' · '),so);status('Up to date');
+ render();Object.keys(D).forEach(d=>queue('log'+d,()=>sendLog(d)))}
+/* Coming back to the app: move on to the new day, and pick up new workouts and sets logged on the watch. */
+let lastRef=0;
+async function refresh(){if(!S.me||loading)return;const now=ymd(new Date());let moved=false;
+ if(now!==S.today){moved=S.date===S.today;S.today=now;if(moved){S.date=now;if(view()==='today')render()}}
+ await flushAll();if(!moved&&Date.now()-lastRef<5000)return;lastRef=Date.now();
+ const l=await sb.from('logs').select('*').eq('member_id',mid());if(l.error||!S.me)return;setLogs(l.data||[]);await loadMine();
+ const f=document.activeElement;if(view()==='today'&&!(f&&f!==document.body&&m.contains(f)&&/INPUT|TEXTAREA|SELECT/.test(f.tagName))){const y=scrollY;render();scrollTo(0,y)}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushAll();else refresh().catch(()=>{})});
+addEventListener('pagehide',()=>{flushAll()});
+addEventListener('online',()=>{if(failed)load();else refresh().catch(()=>{})});
 function noMember(){S.me=null;$('#nav').innerHTML='';$('#tk').hidden=true;
  $('#m').innerHTML=`<div class="card auth"><h3>Not on the family list</h3><p class="note">This email isn't set up yet. Ask Seth to add it on the Admin tab, then sign in again.</p><button id="so">Sign out</button></div>`;
  $('#so').onclick=async()=>{await sb.auth.signOut();showLogin()};status('')}
-function showLogin(sent){S.me=null;$('#nav').innerHTML='';$('#tk').hidden=true;$('#who').textContent='';status('');
- $('#m').innerHTML=sent?`<div class="card auth"><h3>Check your email</h3><p class="note">We sent a sign-in email to ${esc(S.email)}. Tap the link on this phone, or type the 6-digit code from the email.</p>
+function mailErr(e){const t=e.message||'';return /not authorized/i.test(t+e.code)?"Sign-in emails can't go to this address yet. Ask Seth to finish the email setup in Supabase.":/rate limit/i.test(t)?'Too many sign-in emails were sent. Wait an hour and try again.':t}
+function showLogin(sent){S.me=null;$('#hso').innerHTML='';$('#nav').innerHTML='';$('#tk').hidden=true;$('#who').textContent='';status('');
+ $('#m').innerHTML=sent?`<div class="card auth"><h3>Check your email</h3><p class="note">We sent a sign-in email to ${esc(S.email)}. Open it on this phone and tap the link. If the email also shows a code, you can type it here instead.</p>
  <form id="cf" style="display:grid;gap:10px;margin-top:10px"><label class="f">Code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10"></label><button class="pri" type="submit">Sign in</button><button type="button" id="back">Use a different email</button></form><p class="note" id="err"></p></div>`
  :`<div class="card auth"><h3>Sign in</h3><p class="note">Use the email Seth set up for you. You'll stay signed in on this phone.</p>
- <form id="lf" style="display:grid;gap:10px;margin-top:10px"><label class="f">Email<input id="em" type="email" autocomplete="email" required value="${esc(S.email)}"></label><button class="pri" type="submit">Email me a sign-in link</button></form><p class="note" id="err"></p></div>`;
+ <form id="lf" style="display:grid;gap:10px;margin-top:10px"><label class="f">Email<input id="em" type="email" autocomplete="email" required value="${esc(S.email)}"></label><button class="pri" type="submit">Email me a sign-in link</button></form><p class="note" id="err">${authErr&&!S.email?esc(authErr)+'. Ask for a new link.':''}</p></div>`;
  const lf=$('#lf'),cf=$('#cf');
  if(lf)lf.onsubmit=async e=>{e.preventDefault();S.email=$('#em').value.trim();$('#err').textContent='Sending…';
   const r=await sb.auth.signInWithOtp({email:S.email,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:true}});
-  if(r.error)$('#err').textContent=r.error.message;else showLogin(true)};
+  if(r.error)$('#err').textContent=mailErr(r.error);else showLogin(true)};
  if(cf){$('#back').onclick=()=>showLogin(false);cf.onsubmit=async e=>{e.preventDefault();$('#err').textContent='Checking…';
   const r=await sb.auth.verifyOtp({email:S.email,token:$('#code').value.trim(),type:'email'});if(r.error)$('#err').textContent=r.error.message}}}
-addEventListener('hashchange',render);
+addEventListener('hashchange',async()=>{if(view()==='watch'&&S.me){await loadDevices()}render()});
 let started=false;
 sb.auth.onAuthStateChange((ev,session)=>{if(session&&!started){started=true;setTimeout(load,0)}else if(!session){started=false;showLogin(false)}});
 }
