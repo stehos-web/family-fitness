@@ -79,6 +79,9 @@ details summary{cursor:pointer;font-weight:600;min-height:28px}
 pre.fmt{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;overflow-x:auto;white-space:pre}
 .shots{text-align:center}.shots .pri{width:100%;min-height:52px;font-size:17px;margin-top:12px}
 .dset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.who summary{list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:44px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--field);font-weight:400}
+.who summary::-webkit-details-marker{display:none}.who summary::after{content:"▾";color:var(--mute)}.who[open] summary::after{content:"▴"}
+.who .chk{margin:0;min-height:44px;padding:0 10px;border-bottom:1px solid var(--line)}
 .warn{border-left:4px solid var(--acc)}.warn ul{margin:6px 0 0;padding-left:20px;color:var(--mute);font-size:15px}
 .spin{width:28px;height:28px;margin:4px auto 10px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--acc)}
 @media (prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}}
@@ -190,7 +193,8 @@ const MAX_SHOTS=6;
 const shotPick=(label,cls)=>`<button class="${cls}" data-act="shots">${label}</button>`;
 /* The picker lives outside the page's own markup, because coming back from it can redraw the page before the pictures arrive. */
 const picker=document.createElement('input');picker.type='file';picker.accept='image/*';picker.multiple=true;picker.hidden=true;picker.id='shots';document.body.append(picker);
-picker.addEventListener('change',()=>{const f=[...picker.files];picker.value='';if(f.length&&S.me)readShots(f)});
+picker.addEventListener('change',()=>{const f=[...picker.files];picker.value='';if(!f.length||!S.me)return;readShots(f);if(view()!=='today')location.hash='#today'});
+const whoNames=ids=>S.members.filter(m=>ids.includes(m.id)).map(m=>m.id===S.me.id?m.name+' (you)':m.name).join(', ')||'Pick at least one person';
 const splitRx=it=>{const p=String(it.rx||'').split(' · '),rest=(p.find(x=>/^rest /.test(x))||'').slice(5),a=p[0]&&!/^rest /.test(p[0])?p[0]:'';return{rest,amt:it.sets?a.replace(/^\d+ (×|sets) ?/,''):a}};
 const joinRx=(it,amt,rest)=>[it.sets&&amt?`${it.sets} × ${amt}`:amt,rest&&'rest '+rest].filter(Boolean).join(' · ');
 const okRest=v=>{const t=String(v).trim().toLowerCase();let x=t.match(/^(\d+):(\d{1,2})$/);if(x)return`${+x[1]}:${pad(+x[2])}`;x=t.match(/^(\d+)\s*m/);if(x)return`${+x[1]}:00`;x=t.match(/^(\d+)\s*s?$/);return x&&+x[1]?`${Math.floor(x[1]/60)}:${pad(x[1]%60)}`:''};
@@ -200,13 +204,13 @@ function vDraft(){const d=S.draft;
  const w=d.w,un=(w.cut_off?['Part of the workout looks cut off. Start again with the missing screenshot included, or save what is here.']:[]).concat(w.unsure||[]);
  let h=`<h2>Check your workout</h2>${d.err?`<div class="card warn" role="alert"><b>${esc(d.err)}</b>${d.exists?`<div class="pills"><button class="pri" data-act="dreplace">Replace it</button></div>`:''}</div>`:''}
  ${un.length?`<div class="card warn"><b>Worth a look</b><ul>${un.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
- <section class="card"><div class="row2"><label class="f">Date<input type="date" data-dh="date" value="${esc(w.date)}"></label><label class="f">Name<input data-dh="label" value="${esc(w.label)}" maxlength="80"></label></div></section>`;
+ <section class="card"><div class="row2"><label class="f">Date<input type="date" data-dh="date" value="${esc(w.date)}"></label><label class="f">Name<input data-dh="label" value="${esc(w.label)}" maxlength="80"></label></div>${S.admin?`<div class="f" style="margin-top:10px"><span class="note">Who gets it</span><details class="who" ${d.whoOpen?'open':''}><summary aria-label="Who gets this workout"><span id="whot">${esc(whoNames(d.who))}</span></summary>${S.members.filter(m=>m.active).map(m=>`<label class="chk"><input type="checkbox" data-dw="${esc(m.id)}" ${d.who.includes(m.id)?'checked':''}> ${esc(m.name)}</label>`).join('')}</details></div>`:''}</section>`;
  w.blocks.forEach((b,bi)=>{h+=`<section class="card"><div class="bh"><h3>${esc(b.name)}</h3><span class="tag">${esc(b.kind==='weight'?'Weight':b.kind==='completion'?'Completion':'Comment')}</span></div>${b.note?`<p class="note">${esc(b.note)}</p>`:''}`;
   b.items.forEach((it,ii)=>{const at=`data-b="${bi}" data-j="${ii}"`,x=splitRx(it);
    h+=`<div class="item"><label class="f">Exercise<input ${at} data-df="name" value="${esc(it.name)}"></label>${it.ex?`<div class="dset"><label class="f">Sets<input ${at} data-df="sets" type="number" inputmode="numeric" min="1" max="30" value="${esc(it.sets)}"></label><label class="f">Reps<input ${at} data-df="amt" value="${esc(x.amt)}"></label><label class="f">Rest<input ${at} data-df="rest" placeholder="1:30" value="${esc(x.rest)}"></label></div>${pairDb(it)?'<p class="note" style="margin-top:6px">Weight = both dumbbells added together.</p>':''}`:it.rx?`<p class="note" style="margin-top:6px">${esc(it.rx)}</p>`:''}
    ${(it.notes||[]).map(n=>`<p class="note">${esc(n)}</p>`).join('')}<button class="ghost" data-act="ditem" ${at}>Remove</button></div>`});
   h+='</section>'});
- return h+`<div class="lock"><button class="lockbtn" data-act="dsave" ${d.saving?'disabled':''}>Save workout</button><button data-act="dcancel">Cancel</button><small class="note">Only you get this workout. You can log sets as soon as it's saved.</small></div>`}
+ return h+`<div class="lock"><button class="lockbtn" data-act="dsave" ${d.saving?'disabled':''}>Save workout</button><button data-act="dcancel">Cancel</button><small class="note">${S.admin?'':'Only you get this workout. '}Sets can be logged as soon as it's saved.</small></div>`}
 async function shrink(file){let img;try{img=await createImageBitmap(file)}catch(e){throw new Error("One of those files isn't a picture this phone can open.")}
  const k=Math.min(1,2400/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);img.close?.();
@@ -218,17 +222,19 @@ async function readShots(files){if(S.draft?.busy)return;const day=S.date,run=S.d
  try{const images=[];for(const f of files)images.push(await shrink(f));
   const r=await sb.functions.invoke('read-workout',{body:{images,today:ymd(new Date())}});
   if(r.error){let t='';try{t=(await r.error.context.json()).error}catch(e){}return fail(typeof t==='string'&&t?t:navigator.onLine===false?"You're offline. Try again when you have a signal.":"Couldn't reach the screenshot reader. Try again.")}
-  if(S.draft!==run)return;const w=r.data;w.date=w.date&&Math.abs(days(S.today,w.date))<=60?w.date:day;S.draft={w};drawDraft();scrollTo({top:0})}
+  if(S.draft!==run)return;const w=r.data;w.date=w.date&&Math.abs(days(S.today,w.date))<=60?w.date:day;S.draft={w,who:[mid()]};drawDraft();scrollTo({top:0})}
  catch(e){fail(e.message||'Something went wrong. Try again.')}}
 async function saveDraft(replace){const d=S.draft;if(!d?.w||d.saving)return;d.err='';d.exists=false;d.saving=true;render();status('Saving…');
  const blocks=d.w.blocks.filter(b=>b.items.length),stop=(t,ex)=>{d.saving=false;d.err=t;d.exists=!!ex;status('');drawDraft();scrollTo({top:0})};
  if(!blocks.length)return stop('Every exercise was removed. Cancel, or start again.');
+ if(!d.who.length)return stop('Pick at least one person to get this workout.');
  if(blocks.some(b=>b.items.some(i=>!i.name.trim())))return stop('One exercise has no name.');
- let r;try{await flushAll();if(D[d.w.date])return stop('Still saving your last changes. Try again in a moment.');r=await sb.rpc('save_my_workout',{p_date:d.w.date||null,p_label:d.w.label,p_blocks:blocks,p_replace:!!replace})}catch(e){return stop('Not saved. Check your connection and try again.')}
+ let r;try{await flushAll();if(D[d.w.date])return stop('Still saving your last changes. Try again in a moment.');r=await sb.rpc('save_my_workout',{p_date:d.w.date||null,p_label:d.w.label,p_blocks:blocks,p_replace:!!replace,...(S.admin?{p_members:d.who}:{})})}catch(e){return stop('Not saved. Check your connection and try again.')}
  if(r.error)return stop(r.error.code==='P0001'?r.error.message:'Not saved. Check your connection and try again.');
+ if(r.data?.taken)return stop(`${r.data.taken} already ${/ and /.test(r.data.taken)?'have':'has'} a workout on ${fmt(d.w.date)}. Untick them, or take the old one off them on the Admin tab first.`);
  if(r.data?.exists)return stop('You already have a workout on '+fmt(d.w.date)+'.',true);
- S.date=d.w.date;S.draft=null;const l=await sb.from('logs').select('*').eq('member_id',mid());if(!l.error)setLogs(l.data||[]);
- const m2=await loadMine();await loadAdmin();status(m2.error?'Saved. Reopen the app to see it.':'Workout saved');render();scrollTo({top:0})}
+ S.date=d.w.date;S.draft=null;S.flash=d.who.some(x=>x!==mid())?`Saved for ${S.members.filter(m=>d.who.includes(m.id)).map(m=>m.id===mid()?'you':m.name).join(' and ')}.`:'';const l=await sb.from('logs').select('*').eq('member_id',mid());if(!l.error)setLogs(l.data||[]);
+ const m2=await loadMine();await loadAdmin();status(m2.error?'Saved. Reopen the app to see it.':'Workout saved');render();S.flash='';scrollTo({top:0})}
 function editDraft(t,d){const w=S.draft?.w;if(!w)return;if(d.dh){w[d.dh]=t.value;return}
  const it=w.blocks[+d.b]?.items[+d.j];if(!it)return;const x=splitRx(it);
  if(d.df==='name'){it.name=t.value;return}
@@ -240,6 +246,7 @@ function rekey(d){const it=S.draft?.w?.blocks[+d.b]?.items[+d.j];if(!it?.ex)retu
  let hit='';Object.values(S.W).concat(S.allW).forEach(w=>(w.blocks||[]).forEach(b=>(b.items||[]).forEach(o=>{if(o.ex&&bare(o.name)===nm)hit=o.ex})));it.ex=hit||slug(nm)||it.ex;delete it.pair}
 function vToday(){if(S.draft)return vDraft();const w=S.W[S.date],L=S.logs[S.date]||{},H=S.home[S.date]||{},lk=!!L.locked,ds=lk?'disabled':'';
  let h=`<div class="datebar"><button data-act="prev" aria-label="Previous day">‹</button><label class="dl"><span>${esc(fmt(S.date,{weekday:'long',month:'long',day:'numeric'}))}</span><input type="date" id="dp" aria-label="Pick a date" value="${esc(S.date)}"></label><button data-act="next" aria-label="Next day">›</button></div>`;
+ if(S.flash)h+=`<div class="card logged" role="status"><b>✓ ${esc(S.flash)}</b></div>`;
  if(ski()){const ph=phase(S.date),wk=wkOf(S.date);h+=`<p class="phase">${wk>=1?`Ski prep week ${wk} · `:''}<b>${esc(ph.n)}</b>: ${esc(ph.t)}</p>`}
  if(lk)h+=`<div class="card logged"><span><b>✓ Day logged</b>${L.loggedAt?` · ${esc(new Date(L.loggedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}`:''}<br><small>Locked so nothing changes by accident.</small></span><button data-act="unlock">Unlock to edit</button></div>`;
  if(w){h+=`<h2>${esc(w.label||'Gym workout')}</h2>`;
@@ -340,7 +347,7 @@ const clash=(date,ids,skip)=>S.members.filter(m=>ids.includes(m.id)&&S.allW.some
 function vAdmin(){const act=S.members.filter(m=>m.active);
  const chips=(w)=>act.map(m=>`<label class="pill"><input type="checkbox" data-as="${esc(w.id)}" data-m="${esc(m.id)}" ${(w.workout_assignments||[]).some(a=>a.member_id===m.id)?'checked':''}><span>${esc(m.name)}</span></label>`).join('');
  return `<h2>Admin</h2>
- <section class="card"><h3>Add a workout</h3><form id="wf" style="display:grid;gap:10px;margin-top:10px">
+ <section class="card"><h3>Add a workout</h3><p class="note">From screenshots, for you or anyone else:</p>${shotPick('Add from screenshots','pri')}<p class="note" style="margin-top:14px">Or type it in:</p><form id="wf" style="display:grid;gap:10px;margin-top:10px">
  <div class="row2"><label class="f">Date<input type="date" id="wd" value="${esc(S.date)}" required></label><label class="f">Label<input id="wl" placeholder="Gym: lower body"></label></div>
  <label class="f">Copy from an earlier workout<select id="wc"><option value="">Start blank</option>${S.allW.map(w=>`<option value="${esc(w.id)}">${esc(fmt(w.date))} · ${esc(w.label||'Workout')}</option>`).join('')}</select></label>
  <label class="f">Exercises<textarea id="wt" rows="8" placeholder="One line per exercise"></textarea></label>
@@ -372,6 +379,7 @@ function render(){if(!S.me)return;const v=view();if(ro){ro.disconnect();ro=null}
 function itemById(k){for(const b of S.W[S.date]?.blocks||[])for(const it of b.items||[])if(it.id===k)return it;return null}
 const Hm=()=>(S.home[S.date]=S.home[S.date]||{});
 const m=$('#m');
+m.addEventListener('toggle',e=>{if(e.target.matches?.('.who')&&S.draft)S.draft.whoOpen=e.target.open},true);
 m.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(!S.me)return;
  if(d.df||d.dh)return editDraft(t,d);
  if(d.k&&d.f){const i=+d.i,dr=d.dr===''?'':+d.dr,old=S.logs[S.date]?.sets?.[d.k]?.[i],ch={[d.f]:t.value===''?(d.f==='r'?dr:''):+t.value};
@@ -384,6 +392,7 @@ m.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(!S.me)return;
  else if(d.g&&d.gf){const g=S.goals.find(x=>x.id===d.g);if(g){g[d.gf]=t.value===''?null:+t.value;saveGoal(g)}}});
 m.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
  if(d.dh){}
+ else if(d.dw){const w=S.draft?.who;if(w){S.draft.who=t.checked?[...w,d.dw]:w.filter(x=>x!==d.dw);$('#whot').textContent=whoNames(S.draft.who)}}
  else if(d.df){if(d.df==='name')rekey(d);if(d.df!=='name'){const y=scrollY;setTimeout(()=>{const n=document.activeElement?.dataset,q=n?.df&&`[data-df="${n.df}"][data-b="${n.b}"][data-j="${n.j}"]`;render();if(q)$(q)?.focus();scrollTo(0,y)},0)}}
  else if(t.id==='dp'&&t.value){S.date=t.value;render()}
  else if(t.id==='trip'){S.trip=t.value;saveTrip();ticket()}
