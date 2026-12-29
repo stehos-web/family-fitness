@@ -77,6 +77,11 @@ details summary{cursor:pointer;font-weight:600;min-height:28px}
 .wrow{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
 .wrow .pills{margin:6px 0 0}
 pre.fmt{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px;overflow-x:auto;white-space:pre}
+.shots{text-align:center}.shots .pri{width:100%;min-height:52px;font-size:17px;margin-top:12px}
+.dset{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.warn{border-left:4px solid var(--acc)}.warn ul{margin:6px 0 0;padding-left:20px;color:var(--mute);font-size:15px}
+.spin{width:28px;height:28px;margin:4px auto 10px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--acc)}
+@media (prefers-reduced-motion:no-preference){.spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}}
 #st{font-size:13px;color:#b9cad7}
 .auth{max-width:420px;margin:24px auto}
 @media(max-width:600px){.top{flex-wrap:wrap}.row2{grid-template-columns:minmax(0,1fr)}h2{font-size:26px}.pct{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -104,7 +109,7 @@ const days=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
 const slug=s=>String(s).toLowerCase().replace(/\(.*?\)/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const START='2026-12-01';
 const PH=[[1,2,'Control','No jumping. Holds of 30–45 seconds. Run baseline tests.'],[3,4,'Endurance and agility','Wall sit 60–90 s, 4–5 s lowering, quick feet and low hops begin.'],[5,6,'Dynamic control','Skater hop-and-stick, lateral hops, wall sit up to 2 minutes.'],[7,99,'Ski circuit','The ski circuit replaces Session B. Retest in mid-January.']];
-const S={date:ymd(new Date()),today:ymd(new Date()),me:null,members:[],admin:false,W:{},logs:{},home:{},tests:{},trip:'',goals:[],allW:[],ex:'',email:''};
+const S={date:ymd(new Date()),today:ymd(new Date()),me:null,members:[],admin:false,W:{},logs:{},home:{},tests:{},trip:'',goals:[],allW:[],ex:'',email:'',draft:null};
 let ro=null;
 function status(t){$('#st').textContent=t}
 const wkOf=d=>Math.floor(days(START,d)/7)+1;
@@ -179,7 +184,61 @@ function liftNames(){const n={};Object.values(S.W).forEach(w=>(w.blocks||[]).for
 /* Log what you're holding: single-arm lifts are the one dumbbell, other dumbbell lifts are both added up.
    An item can say so outright with "pair": true or false. Keep in step with twoDumbbells in the watch app. */
 const pairDb=it=>it.pair??(/\b(db|dumbbells?|hammer curls?|zotman curls?|farmer'?s?)\b/i.test(it.name)&&!/goblet|\bbar\b|\b(single|one|1)[ -]arm/i.test(it.name));
-function vToday(){const w=S.W[S.date],L=S.logs[S.date]||{},H=S.home[S.date]||{},lk=!!L.locked,ds=lk?'disabled':'';
+/* ---------- workout from screenshots ---------- */
+/* The pictures go to the read-workout function, which returns a draft. Nothing is saved until the person taps Save. */
+const MAX_SHOTS=6;
+const shotPick=(label,cls)=>`<button class="${cls}" data-act="shots">${label}</button>`;
+/* The picker lives outside the page's own markup, because coming back from it can redraw the page before the pictures arrive. */
+const picker=document.createElement('input');picker.type='file';picker.accept='image/*';picker.multiple=true;picker.hidden=true;picker.id='shots';document.body.append(picker);
+picker.addEventListener('change',()=>{const f=[...picker.files];picker.value='';if(f.length&&S.me)readShots(f)});
+const splitRx=it=>{const p=String(it.rx||'').split(' · '),rest=(p.find(x=>/^rest /.test(x))||'').slice(5),a=p[0]&&!/^rest /.test(p[0])?p[0]:'';return{rest,amt:it.sets?a.replace(/^\d+ (×|sets) ?/,''):a}};
+const joinRx=(it,amt,rest)=>[it.sets&&amt?`${it.sets} × ${amt}`:amt,rest&&'rest '+rest].filter(Boolean).join(' · ');
+const okRest=v=>{const t=String(v).trim().toLowerCase();let x=t.match(/^(\d+):(\d{1,2})$/);if(x)return`${+x[1]}:${pad(+x[2])}`;x=t.match(/^(\d+)\s*m/);if(x)return`${+x[1]}:00`;x=t.match(/^(\d+)\s*s?$/);return x&&+x[1]?`${Math.floor(x[1]/60)}:${pad(x[1]%60)}`:''};
+function vDraft(){const d=S.draft;
+ if(d.busy)return`<div class="card shots" role="status"><div class="spin"></div><h3>Reading your workout</h3><p class="note">This can take a minute or two. Keep the app open.</p></div>`;
+ if(!d.w)return`<div class="card"><h3>Couldn't load that workout</h3><p class="note">${esc(d.err)}</p><div class="pills">${shotPick('Choose pictures again','pri')}<button data-act="dcancel">Cancel</button></div></div>`;
+ const w=d.w,un=(w.cut_off?['Part of the workout looks cut off. Start again with the missing screenshot included, or save what is here.']:[]).concat(w.unsure||[]);
+ let h=`<h2>Check your workout</h2>${d.err?`<div class="card warn" role="alert"><b>${esc(d.err)}</b>${d.exists?`<div class="pills"><button class="pri" data-act="dreplace">Replace it</button></div>`:''}</div>`:''}
+ ${un.length?`<div class="card warn"><b>Worth a look</b><ul>${un.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
+ <section class="card"><div class="row2"><label class="f">Date<input type="date" data-dh="date" value="${esc(w.date)}"></label><label class="f">Name<input data-dh="label" value="${esc(w.label)}" maxlength="80"></label></div></section>`;
+ w.blocks.forEach((b,bi)=>{h+=`<section class="card"><div class="bh"><h3>${esc(b.name)}</h3><span class="tag">${esc(b.kind==='weight'?'Weight':b.kind==='completion'?'Completion':'Comment')}</span></div>${b.note?`<p class="note">${esc(b.note)}</p>`:''}`;
+  b.items.forEach((it,ii)=>{const at=`data-b="${bi}" data-j="${ii}"`,x=splitRx(it);
+   h+=`<div class="item"><label class="f">Exercise<input ${at} data-df="name" value="${esc(it.name)}"></label>${it.ex?`<div class="dset"><label class="f">Sets<input ${at} data-df="sets" type="number" inputmode="numeric" min="1" max="30" value="${esc(it.sets)}"></label><label class="f">Reps<input ${at} data-df="amt" value="${esc(x.amt)}"></label><label class="f">Rest<input ${at} data-df="rest" placeholder="1:30" value="${esc(x.rest)}"></label></div>${pairDb(it)?'<p class="note" style="margin-top:6px">Weight = both dumbbells added together.</p>':''}`:it.rx?`<p class="note" style="margin-top:6px">${esc(it.rx)}</p>`:''}
+   ${(it.notes||[]).map(n=>`<p class="note">${esc(n)}</p>`).join('')}<button class="ghost" data-act="ditem" ${at}>Remove</button></div>`});
+  h+='</section>'});
+ return h+`<div class="lock"><button class="lockbtn" data-act="dsave" ${d.saving?'disabled':''}>Save workout</button><button data-act="dcancel">Cancel</button><small class="note">Only you get this workout. You can log sets as soon as it's saved.</small></div>`}
+async function shrink(file){let img;try{img=await createImageBitmap(file)}catch(e){throw new Error("One of those files isn't a picture this phone can open.")}
+ const k=Math.min(1,2400/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
+ const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);img.close?.();
+ return{type:'image/jpeg',data:c.toDataURL('image/jpeg',.88).split(',')[1]}}
+const drawDraft=()=>{if(view()==='today')render()};
+async function readShots(files){if(S.draft?.busy)return;const day=S.date,run=S.draft={busy:true},fail=t=>{if(S.draft===run){S.draft={err:t};drawDraft()}};
+ if(files.length>MAX_SHOTS)return fail(`Pick up to ${MAX_SHOTS} pictures at a time.`);
+ drawDraft();scrollTo({top:0});
+ try{const images=[];for(const f of files)images.push(await shrink(f));
+  const r=await sb.functions.invoke('read-workout',{body:{images,today:ymd(new Date())}});
+  if(r.error){let t='';try{t=(await r.error.context.json()).error}catch(e){}return fail(typeof t==='string'&&t?t:navigator.onLine===false?"You're offline. Try again when you have a signal.":"Couldn't reach the screenshot reader. Try again.")}
+  if(S.draft!==run)return;const w=r.data;w.date=w.date&&Math.abs(days(S.today,w.date))<=60?w.date:day;S.draft={w};drawDraft();scrollTo({top:0})}
+ catch(e){fail(e.message||'Something went wrong. Try again.')}}
+async function saveDraft(replace){const d=S.draft;if(!d?.w||d.saving)return;d.err='';d.exists=false;d.saving=true;render();status('Saving…');
+ const blocks=d.w.blocks.filter(b=>b.items.length),stop=(t,ex)=>{d.saving=false;d.err=t;d.exists=!!ex;status('');drawDraft();scrollTo({top:0})};
+ if(!blocks.length)return stop('Every exercise was removed. Cancel, or start again.');
+ if(blocks.some(b=>b.items.some(i=>!i.name.trim())))return stop('One exercise has no name.');
+ let r;try{await flushAll();if(D[d.w.date])return stop('Still saving your last changes. Try again in a moment.');r=await sb.rpc('save_my_workout',{p_date:d.w.date||null,p_label:d.w.label,p_blocks:blocks,p_replace:!!replace})}catch(e){return stop('Not saved. Check your connection and try again.')}
+ if(r.error)return stop(r.error.code==='P0001'?r.error.message:'Not saved. Check your connection and try again.');
+ if(r.data?.exists)return stop('You already have a workout on '+fmt(d.w.date)+'.',true);
+ S.date=d.w.date;S.draft=null;const l=await sb.from('logs').select('*').eq('member_id',mid());if(!l.error)setLogs(l.data||[]);
+ const m2=await loadMine();await loadAdmin();status(m2.error?'Saved. Reopen the app to see it.':'Workout saved');render();scrollTo({top:0})}
+function editDraft(t,d){const w=S.draft?.w;if(!w)return;if(d.dh){w[d.dh]=t.value;return}
+ const it=w.blocks[+d.b]?.items[+d.j];if(!it)return;const x=splitRx(it);
+ if(d.df==='name'){it.name=t.value;return}
+ if(d.df==='sets'){const n=Math.round(+t.value);if(!(n>=1&&n<=30))return;it.sets=n}
+ if(d.df==='amt'){x.amt=t.value.replace(/·/g,'').trim();it.reps=(x.amt.replace(/\s/g,'').match(/^\d+(s(?![a-z])|sec)?/i)?.[0]||'').replace(/sec/i,'s').toLowerCase()}
+ if(d.df==='rest')x.rest=okRest(t.value);it.rx=joinRx(it,x.amt,x.rest)}
+/* A renamed lift gets the key that name already uses, or a new one, so its history doesn't mix with another lift. */
+function rekey(d){const it=S.draft?.w?.blocks[+d.b]?.items[+d.j];if(!it?.ex)return;const bare=n=>String(n).replace(/^\s*(?:[a-z]?\d*\s*)?option(?:\s*\d+)?\s*:\s*/i,'').trim().toLowerCase(),nm=bare(it.name);if(!nm)return;
+ let hit='';Object.values(S.W).concat(S.allW).forEach(w=>(w.blocks||[]).forEach(b=>(b.items||[]).forEach(o=>{if(o.ex&&bare(o.name)===nm)hit=o.ex})));it.ex=hit||slug(nm)||it.ex;delete it.pair}
+function vToday(){if(S.draft)return vDraft();const w=S.W[S.date],L=S.logs[S.date]||{},H=S.home[S.date]||{},lk=!!L.locked,ds=lk?'disabled':'';
  let h=`<div class="datebar"><button data-act="prev" aria-label="Previous day">‹</button><label class="dl"><span>${esc(fmt(S.date,{weekday:'long',month:'long',day:'numeric'}))}</span><input type="date" id="dp" aria-label="Pick a date" value="${esc(S.date)}"></label><button data-act="next" aria-label="Next day">›</button></div>`;
  if(ski()){const ph=phase(S.date),wk=wkOf(S.date);h+=`<p class="phase">${wk>=1?`Ski prep week ${wk} · `:''}<b>${esc(ph.n)}</b>: ${esc(ph.t)}</p>`}
  if(lk)h+=`<div class="card logged"><span><b>✓ Day logged</b>${L.loggedAt?` · ${esc(new Date(L.loggedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}`:''}<br><small>Locked so nothing changes by accident.</small></span><button data-act="unlock">Unlock to edit</button></div>`;
@@ -194,13 +253,14 @@ function vToday(){const w=S.W[S.date],L=S.logs[S.date]||{},H=S.home[S.date]||{},
      h+=`</div><p class="last" data-e1="${esc(it.id)}">${esc(e1txt(it,sets))}</p>${lk?'':`<button class="ghost" data-act="add" data-k="${esc(it.id)}" data-n="${n}">+ Add set</button>`}`}
     h+='</div>'});
    h+=`<label class="chk"><input ${ds} type="checkbox" data-done="${bi}" ${L.done?.[bi]?'checked':''}> Block done</label><textarea ${ds} data-bn="${bi}" rows="1" placeholder="Note (optional)">${esc(L.notes?.[bi]||'')}</textarea></section>`})}
- else h+=`<div class="card empty"><h3>No gym workout for this day</h3><p>${S.admin?'Load it from the Admin tab, or send the screenshots to Claude.':'Ask Seth to load it.'}${ski()?' You can still log home training below.':''}</p></div>`;
+ else h+=`<div class="card empty shots"><h3>No gym workout for this day</h3><p>Take screenshots of the day's workout, then add them here.${ski()?' You can still log home training below.':''}</p>${lk?'':shotPick('Add from screenshots','pri')}</div>`;
  if(ski())h+=`<section class="card"><h3>Home training</h3><div class="pills">${[['a','Session A'],['p','Peloton'],['b','Session B']].map(([k,l])=>`<label class="pill"><input ${ds} type="checkbox" data-h="${k}" ${H[k]?'checked':''}><span>${l}</span></label>`).join('')}</div>
  <div class="row2"><label class="f">Wall sit (seconds)<input ${ds} type="number" inputmode="numeric" data-hf="wall" value="${esc(H.wall??'')}"></label><label class="f">Peloton (minutes)<input ${ds} type="number" inputmode="numeric" data-hf="mins" value="${esc(H.mins??'')}"></label></div>
  <fieldset style="margin-top:12px"><legend>Knees today</legend><div class="pills">${['Good','Sore','Pain'].map(v=>`<label class="pill"><input ${ds} type="radio" name="knee" data-knee value="${v}" ${H.knee===v?'checked':''}><span>${v}</span></label>`).join('')}</div></fieldset>
  <textarea ${ds} data-hf="note" rows="2" placeholder="Notes: how the legs felt, what you changed">${esc(H.note||'')}</textarea></section>`;
  if(!lk&&(w||ski()))h+=`<div class="lock"><button class="lockbtn" data-act="lock">Log day and lock</button><small class="note">Saves everything above and locks it. You can unlock later.</small></div>`;
  const nset=setCount(L);if(!lk&&w&&nset&&S.date===S.today)h+=`<div class="lock" style="margin-top:28px"><button class="ghost" data-act="clear">Clear sets and start over</button><small class="note">Deletes the ${nset} set${nset>1?'s':''} logged today, on the phone and the watch. Your notes stay.</small></div>`;
+ if(w&&!lk&&!nset&&!Object.values(L.notes||{}).some(x=>String(x||'').trim()))h+=`<div class="lock" style="margin-top:28px">${shotPick('Wrong workout? Replace from screenshots','ghost')}</div>`;
  return h}
 function vPrep(){const cw=wkOf(ymd(new Date())),last=S.trip?Math.max(8,wkOf(S.trip)):8,rows=[];
  for(let w=1;w<=last;w++){const s=ymd(new Date(pd(START).getTime()+(w-1)*7*864e5)),e=ymd(new Date(pd(s).getTime()+6*864e5));
@@ -313,6 +373,7 @@ function itemById(k){for(const b of S.W[S.date]?.blocks||[])for(const it of b.it
 const Hm=()=>(S.home[S.date]=S.home[S.date]||{});
 const m=$('#m');
 m.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(!S.me)return;
+ if(d.df||d.dh)return editDraft(t,d);
  if(d.k&&d.f){const i=+d.i,dr=d.dr===''?'':+d.dr,old=S.logs[S.date]?.sets?.[d.k]?.[i],ch={[d.f]:t.value===''?(d.f==='r'?dr:''):+t.value};
   if(d.f==='w'&&(old?.r===''||old?.r==null))ch.r=dr;
   saveLog(S.date,p=>{p.sets=p.sets||{};const q=p.sets[d.k]=p.sets[d.k]||{};q[i]={...q[i],...ch}});const a=S.logs[S.date].sets[d.k];
@@ -322,7 +383,9 @@ m.addEventListener('input',e=>{const t=e.target,d=t.dataset;if(!S.me)return;
  else if(d.t&&d.tk!=='date'){const o=S.tests[d.t]=S.tests[d.t]||{};o[d.tk]=t.value===''?'':+t.value;saveTest(d.t)}
  else if(d.g&&d.gf){const g=S.goals.find(x=>x.id===d.g);if(g){g[d.gf]=t.value===''?null:+t.value;saveGoal(g)}}});
 m.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
- if(t.id==='dp'&&t.value){S.date=t.value;render()}
+ if(d.dh){}
+ else if(d.df){if(d.df==='name')rekey(d);if(d.df!=='name'){const y=scrollY;setTimeout(()=>{const n=document.activeElement?.dataset,q=n?.df&&`[data-df="${n.df}"][data-b="${n.b}"][data-j="${n.j}"]`;render();if(q)$(q)?.focus();scrollTo(0,y)},0)}}
+ else if(t.id==='dp'&&t.value){S.date=t.value;render()}
  else if(t.id==='trip'){S.trip=t.value;saveTrip();ticket()}
  else if(t.id==='exs'){S.ex=t.value;render()}
  else if(t.id==='wc'){const w=S.allW.find(x=>x.id===t.value);if(w){$('#wt').value=toText(w.blocks);if(!$('#wl').value)$('#wl').value=w.label||''}}
@@ -339,7 +402,12 @@ m.addEventListener('change',async e=>{const t=e.target,d=t.dataset;
  else if(d.mf){const r=await sb.from('members').update({[d.mf]:t.checked}).eq('id',d.m);status(r.error?'Not saved: '+r.error.message:'Saved');await loadAdmin();if(d.m===S.me.id){S.me[d.mf]=t.checked}render()}});
 m.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.act;
  const twice=(label)=>{if(!b.dataset.sure){b.dataset.sure='1';const o=b.textContent;b.textContent=label;setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent=o}},4000);return false}return true};
- if(a==='prev'||a==='next'){const x=pd(S.date);x.setDate(x.getDate()+(a==='next'?1:-1));S.date=ymd(x);render()}
+ if(a==='shots')picker.click();
+ else if(a==='dcancel'){if(S.draft?.w&&!twice('Tap again to discard'))return;S.draft=null;render();scrollTo({top:0})}
+ else if(a==='ditem'){const bl=S.draft.w.blocks[+b.dataset.b];bl.items.splice(+b.dataset.j,1);if(!bl.items.length)S.draft.w.blocks.splice(+b.dataset.b,1);const y=scrollY;render();scrollTo(0,y)}
+ else if(a==='dsave')saveDraft(false);
+ else if(a==='dreplace')saveDraft(true);
+ else if(a==='prev'||a==='next'){const x=pd(S.date);x.setDate(x.getDate()+(a==='next'?1:-1));S.date=ymd(x);render()}
  else if(a==='lock'){saveLog(S.date,p=>{p.locked=true;p.loggedAt=new Date().toISOString()});render();scrollTo({top:0})}
  else if(a==='unlock'){if(!twice('Tap again to unlock'))return;saveLog(S.date,p=>{p.locked=false;delete p.loggedAt});render()}
  else if(a==='clear'){if(!twice('Tap again to delete them'))return;b.disabled=true;status('Clearing…');let e;try{e=await clearSets(S.date)}catch(x){e='Not cleared: '+x.message}render();if(!e)scrollTo({top:0});status(e||'Sets cleared. Open Training Log on the watch to start over.')}
